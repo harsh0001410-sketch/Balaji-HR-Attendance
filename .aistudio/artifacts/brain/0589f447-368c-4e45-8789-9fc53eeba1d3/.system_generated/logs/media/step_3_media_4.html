@@ -1,0 +1,72 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#101827">
+  <title>Balaji HR Attendance Generator</title>
+  <link rel="stylesheet" href="style.css">
+  <script defer src="https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js"></script>
+  <script defer src="https://cdn.jsdelivr.net/npm/exceljs@4.4.0/dist/exceljs.min.js"></script>
+  <script defer src="app.js"></script>
+</head>
+<body>
+  <main class="app-shell">
+    <header class="topbar">
+      <div class="brand-mark">B</div>
+      <div class="brand-copy">
+        <div class="eyebrow">BALAJI SECURITY SERVICES</div>
+        <h1>HR Attendance Generator</h1>
+        <p>Monthly biometric report · Ready-to-use Excel</p>
+      </div>
+      <div class="private-pill"><span></span> ON-DEVICE PROCESSING</div>
+    </header>
+
+    <section class="hero">
+      <div>
+        <div class="eyebrow accent">MONTHLY HR WORKFLOW</div>
+        <h2>Generate your Monthly Status Report</h2>
+        <p>Upload the biometric report and HR workbook. The app creates a clean, professionally formatted monthly report in this browser.</p>
+      </div>
+      <div class="hero-icon" aria-hidden="true">▦</div>
+    </section>
+
+    <section class="privacy-note">
+      <div class="privacy-icon">✓</div>
+      <div><strong>Your Excel files stay on this device.</strong><p>Files are read in your browser and are not sent to this website or stored on a server. Use a trusted office computer.</p></div>
+    </section>
+
+    <section class="panel">
+      <div class="section-heading"><span class="step-number">01</span><div><h3>Biometric Work Duration Report</h3><p>Choose the original file exported from the biometric system.</p></div></div>
+      <label class="file-drop" for="sourceFile">
+        <span class="file-icon">↑</span><strong id="sourceLabel">Choose biometric Excel file</strong>
+        <small>Supported formats: .xls, .xlsx · Maximum 30 MB</small>
+        <input id="sourceFile" type="file" accept=".xls,.xlsx,application/vnd.ms-excel,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet">
+      </label>
+
+      <div class="section-heading second"><span class="step-number">02</span><div><h3>HR Monthly Status Report Template</h3><p>Upload the HR workbook containing employee list, formulas and formatting.</p></div></div>
+      <label class="file-drop" for="templateFile">
+        <span class="file-icon template">▤</span><strong id="templateLabel">Choose HR format Excel template</strong>
+        <small>.xlsx format · Employee list and formulas are retained; professional colors and layout are applied</small>
+        <input id="templateFile" type="file" accept=".xlsx,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet">
+      </label>
+
+      <div class="month-row">
+        <div><label for="reportMonth">03 · Report month</label><p>Select the month covered by the biometric file.</p></div>
+        <input id="reportMonth" type="month" required>
+      </div>
+
+      <button id="generateBtn" class="generate-button" type="button" disabled><span>Generate Monthly Excel</span><b>→</b></button>
+      <div id="status" class="status" role="status" aria-live="polite"></div>
+      <div id="result" class="result hidden"></div>
+    </section>
+
+    <section class="details-grid">
+      <article class="detail-card"><div class="detail-icon">01</div><h3>Employee matching</h3><p>Matches strictly using Employee Code. Different codes remain separate employees.</p></article>
+      <article class="detail-card"><div class="detail-icon">02</div><h3>Attendance transfer</h3><p>Fills daily In-Time and Out-Time. Daily Total/status cells stay blank for HR's manual entry.</p></article>
+      <article class="detail-card"><div class="detail-icon">03</div><h3>HR workbook</h3><p>Uses the uploaded HR workbook and applies a consistent professional report style while preserving its sheets and formulas.</p></article>
+    </section>
+    <footer><span>Balaji HR Attendance Generator</span><span>Internal HR utility · No attendance upload server</span></footer>
+  </main>
+</body>
+</html>

@@ -1,0 +1,6 @@
+{
+  "name": "Balaji HR Attendance Management System",
+  "description": "Enterprise HR attendance management system with Employee Master directory, biometric Work Duration report processing, dynamic Excel report generation, exception tracking, and optional Firebase cloud sync.",
+  "requestFramePermissions": [],
+  "majorCapabilities": []
+}
