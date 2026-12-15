@@ -8,11 +8,20 @@
 @layer base {
   html {
     font-family: var(--font-sans);
-    color: #2a1822;
-    background-color: #fdf6f8;
+    color: #e2e8f0;
+    background-color: #060c1b;
+    color-scheme: light;
   }
 
   .tabular-nums {
     font-variant-numeric: tabular-nums;
+  }
+
+  .dark-control {
+    color-scheme: dark;
+  }
+
+  .month-input-empty::-webkit-datetime-edit {
+    color: transparent;
   }
 }

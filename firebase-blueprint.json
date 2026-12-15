@@ -1,0 +1,433 @@
+{
+  "entities": {
+    "AuthorizedUser": {
+      "title": "AuthorizedUser",
+      "description": "Allowlisted HR team member permitted to access and sync the shared Balaji HR workspace.",
+      "type": "object",
+      "properties": {
+        "email": {
+          "type": "string",
+          "minLength": 3,
+          "maxLength": 160,
+          "description": "Lowercase Google account email address."
+        },
+        "displayName": {
+          "type": "string",
+          "maxLength": 120,
+          "description": "Optional name or PC label for the HR team member."
+        },
+        "role": {
+          "type": "string",
+          "enum": ["admin", "hr"],
+          "description": "Access role within the shared HR workspace."
+        },
+        "active": {
+          "type": "boolean",
+          "description": "Whether this email currently has access."
+        },
+        "addedByUid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "description": "Admin UID who authorized this email."
+        },
+        "createdAt": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 64,
+          "description": "ISO creation timestamp string."
+        },
+        "updatedAt": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 64,
+          "description": "ISO update timestamp string."
+        },
+        "syncedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Firestore server timestamp set on sync."
+        }
+      },
+      "required": [
+        "email",
+        "displayName",
+        "role",
+        "active",
+        "addedByUid",
+        "createdAt",
+        "updatedAt",
+        "syncedAt"
+      ]
+    },
+    "Employee": {
+      "title": "Employee",
+      "description": "An Employee Master directory record in the shared Balaji HR workspace.",
+      "type": "object",
+      "properties": {
+        "workspaceId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 64,
+          "description": "Shared workspace identifier (balaji_main)."
+        },
+        "updatedByUid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "description": "Firebase Auth UID of the authorized HR user who last synced this record."
+        },
+        "id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "Sanitized document identifier matching the Firestore document ID."
+        },
+        "code": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 64,
+          "description": "Exact preserved employee code (including leading zeroes)."
+        },
+        "name": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 200,
+          "description": "Full employee name."
+        },
+        "joiningDate": {
+          "type": "string",
+          "maxLength": 20,
+          "description": "Joining date in YYYY-MM-DD format or empty string."
+        },
+        "department": {
+          "type": "string",
+          "maxLength": 120,
+          "description": "Employee department."
+        },
+        "designation": {
+          "type": "string",
+          "maxLength": 160,
+          "description": "Designation title."
+        },
+        "branch": {
+          "type": "string",
+          "maxLength": 160,
+          "description": "Branch name."
+        },
+        "status": {
+          "type": "string",
+          "enum": ["Active", "Inactive"],
+          "description": "Employment status."
+        },
+        "relievingDate": {
+          "type": "string",
+          "maxLength": 20,
+          "description": "Relieving date in YYYY-MM-DD format or empty string."
+        },
+        "remarks": {
+          "type": "string",
+          "maxLength": 500,
+          "description": "HR remarks."
+        },
+        "createdAt": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 64,
+          "description": "ISO creation timestamp string."
+        },
+        "updatedAt": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 64,
+          "description": "ISO update timestamp string."
+        },
+        "syncedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Firestore server timestamp set on sync."
+        }
+      },
+      "required": [
+        "workspaceId",
+        "updatedByUid",
+        "id",
+        "code",
+        "name",
+        "joiningDate",
+        "department",
+        "designation",
+        "branch",
+        "status",
+        "relievingDate",
+        "remarks",
+        "createdAt",
+        "updatedAt",
+        "syncedAt"
+      ]
+    },
+    "ReportHistory": {
+      "title": "ReportHistory",
+      "description": "Archived monthly biometric attendance report run summary and exception snapshot.",
+      "type": "object",
+      "properties": {
+        "workspaceId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 64,
+          "description": "Shared workspace identifier (balaji_main)."
+        },
+        "updatedByUid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "description": "Firebase Auth UID of the authorized HR user who last synced this report."
+        },
+        "id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "Sanitized document identifier matching the Firestore document ID."
+        },
+        "reportMonth": {
+          "type": "string",
+          "minLength": 7,
+          "maxLength": 7,
+          "pattern": "^\\d{4}-\\d{2}$",
+          "description": "Reporting month in YYYY-MM format."
+        },
+        "monthLabel": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 40,
+          "description": "Display label for the reporting month."
+        },
+        "fileName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 200,
+          "description": "Generated Excel filename."
+        },
+        "generatedAt": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 64,
+          "description": "ISO timestamp when report was generated."
+        },
+        "templateMode": {
+          "type": "string",
+          "enum": ["uploaded", "standard"],
+          "description": "Template mode used to generate the Excel report."
+        },
+        "eligibleCount": {
+          "type": "integer",
+          "description": "Number of eligible employees evaluated."
+        },
+        "excludedCount": {
+          "type": "integer",
+          "description": "Number of excluded employees."
+        },
+        "matchedCount": {
+          "type": "integer",
+          "description": "Number of employees matched in biometric file."
+        },
+        "missingCount": {
+          "type": "integer",
+          "description": "Number of eligible employees missing in biometric file."
+        },
+        "partialPunchEmployeeCount": {
+          "type": "integer",
+          "description": "Count of employees with partial punches."
+        },
+        "unmatchedBioWithPunchCount": {
+          "type": "integer",
+          "description": "Count of unmatched biometric codes with punch activity."
+        },
+        "duplicateBioCount": {
+          "type": "integer",
+          "description": "Count of duplicate biometric code blocks."
+        },
+        "notes": {
+          "type": "string",
+          "maxLength": 1000,
+          "description": "Optional HR remark for this monthly run."
+        },
+        "exceptionsSnapshot": {
+          "type": "object",
+          "description": "Structured snapshot of missing, partial, duplicate, and unmatched biometric records."
+        },
+        "syncedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Firestore server timestamp set on sync."
+        }
+      },
+      "required": [
+        "workspaceId",
+        "updatedByUid",
+        "id",
+        "reportMonth",
+        "monthLabel",
+        "fileName",
+        "generatedAt",
+        "templateMode",
+        "eligibleCount",
+        "excludedCount",
+        "matchedCount",
+        "missingCount",
+        "partialPunchEmployeeCount",
+        "unmatchedBioWithPunchCount",
+        "duplicateBioCount",
+        "notes",
+        "exceptionsSnapshot",
+        "syncedAt"
+      ]
+    },
+    "WorkspaceSettings": {
+      "title": "WorkspaceSettings",
+      "description": "Shared HR workspace title and configuration settings.",
+      "type": "object",
+      "properties": {
+        "workspaceId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 64,
+          "description": "Shared workspace identifier (balaji_main)."
+        },
+        "updatedByUid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "description": "Firebase Auth UID of the authorized HR user who last updated settings."
+        },
+        "companyName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 160,
+          "description": "Company or workspace title displayed in sidebar and backups."
+        },
+        "updatedAt": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 64,
+          "description": "ISO update timestamp string."
+        },
+        "syncedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Firestore server timestamp set on sync."
+        }
+      },
+      "required": [
+        "workspaceId",
+        "updatedByUid",
+        "companyName",
+        "updatedAt",
+        "syncedAt"
+      ]
+    },
+    "Holiday": {
+      "title": "Holiday",
+      "description": "Company/Gazetted holiday calendar record in the shared Balaji HR workspace.",
+      "type": "object",
+      "properties": {
+        "workspaceId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 64,
+          "description": "Shared workspace identifier (balaji_main)."
+        },
+        "updatedByUid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "description": "Firebase Auth UID of the authorized HR user who last synced this holiday."
+        },
+        "id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "Sanitized document identifier matching the Firestore document ID."
+        },
+        "date": {
+          "type": "string",
+          "minLength": 10,
+          "maxLength": 10,
+          "pattern": "^\\d{4}-\\d{2}-\\d{2}$",
+          "description": "Holiday date in YYYY-MM-DD format."
+        },
+        "day": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 32,
+          "description": "Weekday name (e.g., Monday, Friday)."
+        },
+        "name": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 200,
+          "description": "Holiday name."
+        },
+        "type": {
+          "type": "string",
+          "maxLength": 80,
+          "description": "Holiday type (e.g., National Holiday, Festival Holiday, Company Holiday)."
+        },
+        "createdAt": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 64,
+          "description": "ISO creation timestamp string."
+        },
+        "updatedAt": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 64,
+          "description": "ISO update timestamp string."
+        },
+        "syncedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Firestore server timestamp set on sync."
+        }
+      },
+      "required": [
+        "workspaceId",
+        "updatedByUid",
+        "id",
+        "date",
+        "day",
+        "name",
+        "type",
+        "createdAt",
+        "updatedAt",
+        "syncedAt"
+      ]
+    }
+  },
+  "firestore": {
+    "/authorized_users/{emailId}": {
+      "schema": { "$ref": "#/entities/AuthorizedUser" },
+      "description": "Admin-managed allowlist of authorized HR Google accounts."
+    },
+    "/employees/{employeeId}": {
+      "schema": { "$ref": "#/entities/Employee" },
+      "description": "Shared Employee Master records for workspace balaji_main."
+    },
+    "/holidays/{holidayId}": {
+      "schema": { "$ref": "#/entities/Holiday" },
+      "description": "Shared company holiday list records for workspace balaji_main."
+    },
+    "/report_history/{reportId}": {
+      "schema": { "$ref": "#/entities/ReportHistory" },
+      "description": "Shared monthly attendance report history entries for workspace balaji_main."
+    },
+    "/workspace_settings/{settingId}": {
+      "schema": { "$ref": "#/entities/WorkspaceSettings" },
+      "description": "Shared workspace settings document keyed by balaji_main."
+    }
+  }
+}

@@ -7,6 +7,7 @@ import {
   EligibleEmployeeResult,
   Employee,
   GeneratedReportResult,
+  Holiday,
   PartialPunchDetail,
   UnmatchedBiometricItem,
 } from '../types/hr';
@@ -14,7 +15,6 @@ import {
   buildReportFileName,
   evaluateEmployeeEligibility,
   getMonthBoundaries,
-  normalizeName,
   preserveEmployeeCode,
 } from './employeeUtils';
 
@@ -48,8 +48,10 @@ function parseTimeToMinutes(value: string | null): number | null {
   return hours * 60 + minutes;
 }
 
-const GRACE_IN_MINUTES = 9 * 60 + 46; // 09:46 AM
-const STANDARD_OUT_MINUTES = 18 * 60 + 30; // 06:30 PM
+const GRACE_IN_MINUTES = 9 * 60 + 45; // 09:45 AM (LC starts at 09:46 AM)
+const SHL_START_MINUTES = 10 * 60 + 15; // 10:15 AM
+const SHL_END_MINUTES = 12 * 60 + 30; // 12:30 PM (HD starts at 12:31 PM)
+const STANDARD_OUT_MINUTES = 18 * 60 + 30; // 06:30 PM (EG is < 18:30)
 
 function evaluateDailyCellStatus(
   inTime: string | null,
@@ -92,7 +94,10 @@ export async function detectMonthFromHrTemplate(file: File): Promise<string | nu
   try {
     const wb = new ExcelJS.Workbook();
     await wb.xlsx.load(await file.arrayBuffer());
-    const ws = wb.getWorksheet('Sheet1') || wb.worksheets[0];
+    const ws =
+      wb.getWorksheet('Master') ||
+      wb.getWorksheet('Sheet1') ||
+      wb.worksheets[0];
     if (!ws) return null;
     const rawVal = ws.getCell(1, 1).value;
     let date: Date | null = null;
@@ -464,33 +469,377 @@ function rebuildSheet1FromEligibleEmployees(
   };
 }
 
-function populateLegacySheet2(
+interface ExceptionReportEntry {
+  empCode: string;
+  empName: string;
+  dayNum: number;
+  isoDate: string;
+  displayDate: string;
+  weekday: string;
+  inTime: string;
+  outTime: string;
+  categories: Array<'LC' | 'EG' | 'SHL' | 'HD'>;
+  categoryLabel: string;
+  detailText: string;
+}
+
+function formatExcelDateLabel(year: number, month: number, day: number): {
+  isoDate: string;
+  displayDate: string;
+  weekday: string;
+} {
+  const isoDate = `${year}-${String(month).padStart(2, '0')}-${String(day).padStart(2, '0')}`;
+  const dt = new Date(Date.UTC(year, month - 1, day, 12, 0, 0));
+  const monthShort = dt.toLocaleDateString('en-US', { month: 'short', timeZone: 'UTC' });
+  const weekday = dt.toLocaleDateString('en-US', { weekday: 'short', timeZone: 'UTC' });
+  const displayDate = `${String(day).padStart(2, '0')}-${monthShort}-${year}`;
+  return { isoDate, displayDate, weekday };
+}
+
+function formatMinutesDiff(mins: number): string {
+  const hrs = Math.floor(mins / 60);
+  const rem = mins % 60;
+  if (hrs > 0 && rem > 0) return `${hrs}h ${rem}m`;
+  if (hrs > 0) return `${hrs}h`;
+  return `${rem}m`;
+}
+
+function classifyDayForExceptionSheet(
+  inTime: string | null,
+  outTime: string | null
+): {
+  categories: Array<'LC' | 'EG' | 'SHL' | 'HD'>;
+  detailText: string;
+} | null {
+  const inMins = parseTimeToMinutes(inTime);
+  const outMins = parseTimeToMinutes(outTime);
+
+  const categories: Array<'LC' | 'EG' | 'SHL' | 'HD'> = [];
+  const detailParts: string[] = [];
+
+  if (inMins !== null) {
+    if (inMins > SHL_END_MINUTES) {
+      categories.push('HD');
+      detailParts.push(`Half Day (In ${inTime})`);
+    } else if (inMins >= SHL_START_MINUTES) {
+      categories.push('SHL');
+      detailParts.push(`SHL (In ${inTime})`);
+    } else if (inMins > GRACE_IN_MINUTES) {
+      categories.push('LC');
+      detailParts.push(`Late by ${formatMinutesDiff(inMins - GRACE_IN_MINUTES)}`);
+    }
+  }
+
+  if (outMins !== null && outMins < STANDARD_OUT_MINUTES) {
+    categories.push('EG');
+    detailParts.push(`Early by ${formatMinutesDiff(STANDARD_OUT_MINUTES - outMins)}`);
+  }
+
+  if (categories.length === 0) {
+    return null;
+  }
+
+  if (inTime && !outTime) {
+    detailParts.push('Missing Out punch');
+  } else if (!inTime && outTime) {
+    detailParts.push('Missing In punch');
+  }
+
+  return {
+    categories,
+    detailText: detailParts.join(' · '),
+  };
+}
+
+function populateExceptionSummarySheet(
   ws: ExcelJS.Worksheet,
+  eligibleList: EligibleEmployeeResult[],
   biometric: BiometricParseResult,
-  daysInMonth: number
+  holidays: Holiday[],
+  year: number,
+  month: number,
+  daysInMonth: number,
+  monthLabel: string
 ): number {
-  const byName = new Map<string, ReturnType<typeof biometric.records.get>>();
-  for (const rec of biometric.records.values()) {
-    if (rec.name) byName.set(normalizeName(rec.name), rec);
-  }
-  let matched = 0;
-  for (let r = 1; r <= ws.rowCount; r++) {
-    const label = String(ws.getCell(r, 4).value ?? '').trim().toLowerCase();
-    if (label !== 'in') continue;
-    const rec = byName.get(normalizeName(ws.getCell(r, 2).value));
-    for (let offset = 0; offset < 3; offset++) {
-      for (let d = 0; d < 31; d++) {
-        ws.getCell(r + offset, 5 + d).value = null;
-      }
+  const holidayDatesMap = new Map<string, string>();
+  for (const hol of holidays) {
+    if (hol.date) {
+      holidayDatesMap.set(hol.date, hol.name);
     }
+  }
+
+  const entries: ExceptionReportEntry[] = [];
+  const empCounts = new Map<
+    string,
+    { lc: number; eg: number; shl: number; hd: number; total: number }
+  >();
+
+  let totalLc = 0;
+  let totalEg = 0;
+  let totalShl = 0;
+  let totalHd = 0;
+
+  for (const item of eligibleList) {
+    const emp = item.employee;
+    const rec = biometric.records.get(emp.code);
     if (!rec) continue;
-    matched++;
+
     for (let d = 0; d < daysInMonth; d++) {
-      ws.getCell(r, 5 + d).value = rec.inTimes[d] ?? null;
-      ws.getCell(r + 1, 5 + d).value = rec.outTimes[d] ?? null;
+      const dayNum = d + 1;
+      const dt = new Date(Date.UTC(year, month - 1, dayNum, 12, 0, 0));
+      if (dt.getUTCDay() === 0) continue; // Skip Sundays
+
+      const { isoDate, displayDate, weekday } = formatExcelDateLabel(year, month, dayNum);
+      if (holidayDatesMap.has(isoDate)) continue; // Skip Company/National Holidays
+
+      const inVal = rec.inTimes[d] ?? null;
+      const outVal = rec.outTimes[d] ?? null;
+      const classified = classifyDayForExceptionSheet(inVal, outVal);
+      if (!classified) continue;
+
+      const counts = empCounts.get(emp.code) || {
+        lc: 0,
+        eg: 0,
+        shl: 0,
+        hd: 0,
+        total: 0,
+      };
+      counts.total += 1;
+
+      for (const cat of classified.categories) {
+        if (cat === 'LC') {
+          counts.lc += 1;
+          totalLc += 1;
+        } else if (cat === 'EG') {
+          counts.eg += 1;
+          totalEg += 1;
+        } else if (cat === 'SHL') {
+          counts.shl += 1;
+          totalShl += 1;
+        } else if (cat === 'HD') {
+          counts.hd += 1;
+          totalHd += 1;
+        }
+      }
+      empCounts.set(emp.code, counts);
+
+      entries.push({
+        empCode: emp.code,
+        empName: emp.name,
+        dayNum,
+        isoDate,
+        displayDate,
+        weekday,
+        inTime: inVal || '—',
+        outTime: outVal || '—',
+        categories: classified.categories,
+        categoryLabel: classified.categories.join(' + '),
+        detailText: classified.detailText,
+      });
     }
   }
-  return matched;
+
+  // Sort cleanly: Employee Name (A -> Z), then Emp Code, then Date ascending
+  entries.sort(
+    (a, b) =>
+      a.empName.localeCompare(b.empName, undefined, { sensitivity: 'base' }) ||
+      a.empCode.localeCompare(b.empCode) ||
+      a.dayNum - b.dayNum
+  );
+
+  // Column setup
+  const colWidths = [7, 12, 24, 14, 8, 11, 11, 16, 28, 28];
+  colWidths.forEach((w, idx) => {
+    ws.getColumn(idx + 1).width = w;
+  });
+
+  // Row 1: Title
+  ws.mergeCells('A1:J1');
+  const titleCell = ws.getCell('A1');
+  titleCell.value = `Balaji HR — LC / EG / SHL / HD Exception Report (${monthLabel})`;
+  titleCell.font = { name: 'Calibri', size: 13, bold: true, color: { argb: 'FFFFFFFF' } };
+  titleCell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FF17324D' } };
+  titleCell.alignment = { horizontal: 'left', vertical: 'middle', indent: 1 };
+  ws.getRow(1).height = 28;
+
+  // Row 2: Exact rules legend
+  ws.mergeCells('A2:J2');
+  const ruleCell = ws.getCell('A2');
+  ruleCell.value =
+    'Rules: LC = In 09:46–10:14 (after 09:45)  |  SHL = In 10:15–12:30  |  HD (Half Day) = In > 12:30  |  EG = Out before 18:30 (6:30 PM)  |  Sundays & Holidays excluded';
+  ruleCell.font = { name: 'Calibri', size: 9.5, italic: true, color: { argb: 'FF203247' } };
+  ruleCell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FFE8F0F7' } };
+  ruleCell.alignment = { horizontal: 'left', vertical: 'middle', indent: 1 };
+  ws.getRow(2).height = 22;
+
+  // Row 3: Quick Summary Banner
+  ws.mergeCells('A3:J3');
+  const summaryCell = ws.getCell('A3');
+  summaryCell.value = `Summary: ${empCounts.size} Employees Flagged  ·  ${entries.length} Total Entries  |  LC: ${totalLc}  ·  EG: ${totalEg}  ·  SHL: ${totalShl}  ·  HD: ${totalHd}`;
+  summaryCell.font = { name: 'Calibri', size: 10, bold: true, color: { argb: 'FF9D174D' } };
+  summaryCell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FFFCEBF1' } };
+  summaryCell.alignment = { horizontal: 'left', vertical: 'middle', indent: 1 };
+  ws.getRow(3).height = 22;
+
+  // Row 4: Table Headers
+  const headers = [
+    'S.No.',
+    'Emp. Code',
+    'Emp. Name',
+    'Date',
+    'Day',
+    'In Time',
+    'Out Time',
+    'Category',
+    'Time Detail',
+    'Employee Monthly Total',
+  ];
+  const headerRow = ws.getRow(4);
+  headerRow.height = 24;
+  headers.forEach((label, idx) => {
+    const cell = headerRow.getCell(idx + 1);
+    cell.value = label;
+    cell.font = { name: 'Calibri', size: 10, bold: true, color: { argb: 'FFFFFFFF' } };
+    cell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FF244A6B' } };
+    cell.alignment = {
+      horizontal: idx === 2 || idx === 8 || idx === 9 ? 'left' : 'center',
+      vertical: 'middle',
+      wrapText: true,
+    };
+    cell.border = {
+      top: { style: 'thin', color: { argb: 'FF1E293B' } },
+      left: { style: 'thin', color: { argb: 'FF1E293B' } },
+      bottom: { style: 'medium', color: { argb: 'FF000000' } },
+      right: { style: 'thin', color: { argb: 'FF1E293B' } },
+    };
+  });
+
+  if (entries.length === 0) {
+    ws.mergeCells('A5:J5');
+    const emptyCell = ws.getCell('A5');
+    emptyCell.value = `No LC, EG, SHL, or Half Day exceptions found for ${monthLabel}.`;
+    emptyCell.font = { name: 'Calibri', size: 10, italic: true, color: { argb: 'FF166534' } };
+    emptyCell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FFE8F4F2' } };
+    emptyCell.alignment = { horizontal: 'center', vertical: 'middle' };
+    ws.getRow(5).height = 26;
+  } else {
+    let prevEmpCode = '';
+    let empBlockParity = 0;
+
+    entries.forEach((entry, idx) => {
+      const rowNum = 5 + idx;
+      const row = ws.getRow(rowNum);
+      row.height = 20;
+
+      const isNewEmployee = entry.empCode !== prevEmpCode;
+      if (isNewEmployee) {
+        empBlockParity = 1 - empBlockParity;
+        prevEmpCode = entry.empCode;
+      }
+
+      const counts = empCounts.get(entry.empCode)!;
+      const countParts: string[] = [];
+      if (counts.lc > 0) countParts.push(`${counts.lc} LC`);
+      if (counts.eg > 0) countParts.push(`${counts.eg} EG`);
+      if (counts.shl > 0) countParts.push(`${counts.shl} SHL`);
+      if (counts.hd > 0) countParts.push(`${counts.hd} HD`);
+      const empSummaryStr = isNewEmployee
+        ? `${counts.total} Total (${countParts.join(', ')})`
+        : '';
+
+      const rowValues = [
+        idx + 1,
+        entry.empCode,
+        entry.empName,
+        entry.displayDate,
+        entry.weekday,
+        entry.inTime,
+        entry.outTime,
+        entry.categoryLabel,
+        entry.detailText,
+        empSummaryStr,
+      ];
+
+      const rowBg = empBlockParity === 1 ? 'FFFFFFFF' : 'FFF8FAFC';
+
+      rowValues.forEach((val, colIdx) => {
+        const cell = row.getCell(colIdx + 1);
+        cell.value = val;
+        if (colIdx === 1) {
+          cell.numFmt = '@';
+        }
+        cell.font = {
+          name: 'Calibri',
+          size: 9.5,
+          bold: colIdx === 2 || colIdx === 7 || (colIdx === 9 && isNewEmployee),
+          color: { argb: colIdx === 9 ? 'FF4A192C' : 'FF1E293B' },
+        };
+        cell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: rowBg } };
+        cell.alignment = {
+          horizontal: colIdx === 2 || colIdx === 8 || colIdx === 9 ? 'left' : 'center',
+          vertical: 'middle',
+        };
+        cell.border = {
+          top: {
+            style: isNewEmployee && idx > 0 ? 'medium' : 'thin',
+            color: { argb: isNewEmployee && idx > 0 ? 'FF94A3B8' : 'FFE2E8F0' },
+          },
+          left: { style: 'thin', color: { argb: 'FFE2E8F0' } },
+          bottom: { style: 'thin', color: { argb: 'FFE2E8F0' } },
+          right: { style: 'thin', color: { argb: 'FFE2E8F0' } },
+        };
+      });
+
+      // Soft color badge on Category column (Col 8 = H)
+      const catCell = row.getCell(8);
+      if (entry.categories.includes('HD')) {
+        catCell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FFFCE7F3' } };
+        catCell.font = { name: 'Calibri', size: 9.5, bold: true, color: { argb: 'FF9D174D' } };
+      } else if (entry.categories.includes('SHL')) {
+        catCell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FFFFEDD5' } };
+        catCell.font = { name: 'Calibri', size: 9.5, bold: true, color: { argb: 'FF9A3412' } };
+      } else if (entry.categories.includes('LC') && entry.categories.includes('EG')) {
+        catCell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FFF3E8FF' } };
+        catCell.font = { name: 'Calibri', size: 9.5, bold: true, color: { argb: 'FF6B21A8' } };
+      } else if (entry.categories.includes('LC')) {
+        catCell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FFFEF3C7' } };
+        catCell.font = { name: 'Calibri', size: 9.5, bold: true, color: { argb: 'FF92400E' } };
+      } else if (entry.categories.includes('EG')) {
+        catCell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FFE0F2FE' } };
+        catCell.font = { name: 'Calibri', size: 9.5, bold: true, color: { argb: 'FF075985' } };
+      }
+    });
+
+    ws.autoFilter = `A4:J${4 + entries.length}`;
+  }
+
+  ws.views = [
+    {
+      state: 'frozen',
+      xSplit: 0,
+      ySplit: 4,
+      topLeftCell: 'A5',
+      activeCell: 'A5',
+    },
+  ];
+  ws.pageSetup = {
+    orientation: 'landscape',
+    fitToPage: true,
+    fitToWidth: 1,
+    fitToHeight: 0,
+    paperSize: 9,
+    printTitlesRow: '1:4',
+    margins: {
+      left: 0.25,
+      right: 0.25,
+      top: 0.35,
+      bottom: 0.35,
+      header: 0.15,
+      footer: 0.15,
+    },
+  };
+
+  return entries.length;
 }
 
 function applyCorporateFormatting(
@@ -704,6 +1053,7 @@ function applyDailyStatusHighlights(
 export interface GenerateMonthlyAttendanceOptions {
   reportMonth: string; // YYYY-MM
   employees: Employee[];
+  holidays?: Holiday[];
   biometric: BiometricParseResult;
   templateBuffer?: ArrayBuffer | null;
   autoMarkDailyStatus?: boolean;
@@ -715,6 +1065,7 @@ export async function generateMonthlyAttendanceReport(
   const {
     reportMonth,
     employees,
+    holidays = [],
     biometric,
     templateBuffer,
     autoMarkDailyStatus = true,
@@ -735,16 +1086,20 @@ export async function generateMonthlyAttendanceReport(
   if (templateBuffer) {
     templateMode = 'uploaded';
     await workbook.xlsx.load(templateBuffer);
-    const existingSheet = workbook.getWorksheet('Sheet1');
+    const existingSheet =
+      workbook.getWorksheet('Sheet1') ||
+      workbook.getWorksheet('Master') ||
+      workbook.worksheets[0];
     if (!existingSheet) {
-      throw new Error('HR template mein Sheet1 nahi mili.');
+      throw new Error('HR template mein Master / Sheet1 nahi mili.');
     }
     ws = existingSheet;
+    ws.name = 'Master';
     // Keep column D hidden and clear D2 header so Designation is not shown on exported sheets
     ws.getColumn(4).hidden = true;
     ws.getCell(2, 4).value = null;
   } else {
-    ws = workbook.addWorksheet('Sheet1');
+    ws = workbook.addWorksheet('Master');
     setupStandardSheet1Structure(ws);
   }
 
@@ -765,14 +1120,23 @@ export async function generateMonthlyAttendanceReport(
     applyDailyStatusHighlights(ws, sheet1Result.previewRows, 6, daysInMonth);
   }
 
-  let sheet2Matched = 0;
-  const ws2 = workbook.getWorksheet('Sheet2');
-  if (ws2) {
-    ws2.getCell(1, 1).value = new Date(Date.UTC(year, month - 1, 1, 0, 0, 0));
-    updateCalendarHeaders(ws2, year, month, 5, 2, 3, 31);
-    sheet2Matched = populateLegacySheet2(ws2, biometric, daysInMonth);
-    applyCorporateFormatting(ws2, 5, daysInMonth, 36, Math.max(ws2.columnCount, 45));
+  // Replace any legacy Sheet2 / old exception tab with clean Sheet 2: LC-EG-SHL-HD
+  for (const existing of [...workbook.worksheets]) {
+    if (existing.id !== ws.id) {
+      workbook.removeWorksheet(existing.id);
+    }
   }
+  const ws2 = workbook.addWorksheet('LC-EG-SHL-HD');
+  const sheet2Matched = populateExceptionSummarySheet(
+    ws2,
+    eligibility.eligible,
+    biometric,
+    holidays,
+    year,
+    month,
+    daysInMonth,
+    monthLabel
+  );
 
   // Compute unmatched biometric codes (codes present in biometric dump that are NOT among eligible employees)
   const masterByCode = new Map(employees.map((e) => [preserveEmployeeCode(e.code), e]));

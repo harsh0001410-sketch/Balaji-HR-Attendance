@@ -27,10 +27,10 @@ export const PWAInstallButton: React.FC<PWAInstallButtonProps> = ({
     <button
       type="button"
       onClick={handleClick}
-      className="inline-flex items-center gap-1.5 rounded-lg border border-[#EBC8D6] bg-[#FDF6F8] px-3.5 py-2 text-xs font-medium text-[#581632] transition-colors hover:bg-[#FCE7F3] whitespace-nowrap shrink-0"
+      className="inline-flex items-center gap-1.5 rounded-xl border border-white/15 bg-white/[0.06] px-3.5 py-2 text-xs font-medium text-slate-200 backdrop-blur-sm transition-colors hover:border-cyan-400/40 hover:bg-white/[0.12] hover:text-white whitespace-nowrap shrink-0"
       title="Install Balaji HR as a Laptop / Desktop App"
     >
-      <MonitorDown className="h-3.5 w-3.5 text-[#9D174D]" />
+      <MonitorDown className="h-3.5 w-3.5 text-cyan-400" />
       <span>Install App</span>
     </button>
   );

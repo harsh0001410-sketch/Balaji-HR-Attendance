@@ -1,20 +1,43 @@
-<div align="center">
-<img width="1200" height="475" alt="GHBanner" src="https://ai.google.dev/static/site-assets/images/share-ais-513315318.png" />
-</div>
+# Balaji HR Attendance Management System
 
-# Run and deploy your AI Studio app
+Desktop-first HR Attendance Management PWA with Employee Master directory, biometric Work Duration Excel processing, exception tracking, Google Sign-In, and Cloud Firestore sync.
 
-This contains everything you need to run your app locally.
+## Run Locally (CMD / Terminal)
 
-View your app in AI Studio: https://ai.studio/apps/c6328802-51f5-48f1-881d-57b76b3d40a5
-
-## Run Locally
-
-**Prerequisites:**  Node.js
-
+**Prerequisites:** Node.js 20+ (with `npm`)
 
 1. Install dependencies:
-   `npm install`
-2. Set the `GEMINI_API_KEY` in [.env.local](.env.local) to your Gemini API key
-3. Run the app:
-   `npm run dev`
+   ```bash
+   npm install
+   ```
+2. Start local development server on port 3000:
+   ```bash
+   npm run dev
+   ```
+3. Build production bundle (`dist/`):
+   ```bash
+   npm run build
+   ```
+4. Preview production build locally:
+   ```bash
+   npm run preview
+   ```
+
+## Publish / Deploy to Firebase Hosting (Optional Export)
+
+1. Install Firebase CLI once:
+   ```bash
+   npm install -g firebase-tools
+   ```
+2. Sign in and select your Firebase project (`gen-lang-client-0973003367`):
+   ```bash
+   firebase login
+   firebase use gen-lang-client-0973003367
+   ```
+3. Build and deploy app to Firebase Hosting (rules are already configured in `firebase.json`):
+   ```bash
+   npm run build
+   firebase deploy --only hosting
+   ```
+   *(To also re-deploy `firestore.rules`, run `firebase deploy`.)*
+4. Firebase Hosting (`*.web.app` / `*.firebaseapp.com`) works automatically with Google Sign-In. If you attach a custom domain, add it under **Firebase Console → Authentication → Settings → Authorized domains**.

@@ -1,8 +1,9 @@
 import { createSeedEmployees } from '../data/seedEmployees';
-import { AppSettings, Employee, ReportHistoryEntry } from '../types/hr';
+import { AppSettings, Employee, Holiday, ReportHistoryEntry } from '../types/hr';
 
 const STORAGE_KEYS = {
   EMPLOYEES: 'balaji_hr_employees_v1',
+  HOLIDAYS: 'balaji_hr_holidays_v1',
   HISTORY: 'balaji_hr_report_history_v1',
   SETTINGS: 'balaji_hr_settings_v1',
 };
@@ -33,6 +34,21 @@ export function loadEmployeesFromLocal(): Employee[] {
 
 export function saveEmployeesToLocal(employees: Employee[]): void {
   localStorage.setItem(STORAGE_KEYS.EMPLOYEES, JSON.stringify(employees));
+}
+
+export function loadHolidaysFromLocal(): Holiday[] {
+  try {
+    const raw = localStorage.getItem(STORAGE_KEYS.HOLIDAYS);
+    if (!raw) return [];
+    const parsed = JSON.parse(raw);
+    return Array.isArray(parsed) ? parsed : [];
+  } catch {
+    return [];
+  }
+}
+
+export function saveHolidaysToLocal(holidays: Holiday[]): void {
+  localStorage.setItem(STORAGE_KEYS.HOLIDAYS, JSON.stringify(holidays));
 }
 
 export function loadHistoryFromLocal(): ReportHistoryEntry[] {
@@ -72,6 +88,7 @@ export interface WorkspaceBackupPayload {
   exportedAt: string;
   companyName: string;
   employees: Employee[];
+  holidays?: Holiday[];
   history: ReportHistoryEntry[];
   settings: {
     companyName: string;
@@ -81,13 +98,15 @@ export interface WorkspaceBackupPayload {
 export function createWorkspaceBackupBlob(
   employees: Employee[],
   history: ReportHistoryEntry[],
-  settings: AppSettings
+  settings: AppSettings,
+  holidays: Holiday[] = []
 ): Blob {
   const payload: WorkspaceBackupPayload = {
     schemaVersion: 1,
     exportedAt: new Date().toISOString(),
     companyName: settings.companyName,
     employees,
+    holidays,
     history,
     settings: {
       companyName: settings.companyName,
@@ -108,6 +127,7 @@ export function parseWorkspaceBackupJson(jsonText: string): WorkspaceBackupPaylo
     exportedAt: String(parsed.exportedAt || new Date().toISOString()),
     companyName: String(parsed.companyName || DEFAULT_SETTINGS.companyName),
     employees: parsed.employees,
+    holidays: Array.isArray(parsed.holidays) ? parsed.holidays : undefined,
     history: Array.isArray(parsed.history) ? parsed.history : [],
     settings: {
       companyName: String(parsed.settings?.companyName || DEFAULT_SETTINGS.companyName),

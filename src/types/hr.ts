@@ -3,6 +3,7 @@ export type EmploymentStatus = 'Active' | 'Inactive';
 export type NavSection =
   | 'dashboard'
   | 'employees'
+  | 'holidays'
   | 'attendance'
   | 'exceptions'
   | 'history'
@@ -175,4 +176,32 @@ export interface ReportHistoryEntry {
 
 export interface AppSettings {
   companyName: string;
+}
+
+export interface AuthorizedUser {
+  id: string;
+  email: string;
+  displayName: string;
+  role: 'admin' | 'hr';
+  active: boolean;
+  addedByUid: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface Holiday {
+  id: string;
+  date: string; // YYYY-MM-DD
+  day: string; // e.g., Monday
+  name: string;
+  type: string; // e.g., National Holiday, Festival Holiday, Company Holiday
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface HolidayInput {
+  date: string;
+  day: string;
+  name: string;
+  type: string;
 }

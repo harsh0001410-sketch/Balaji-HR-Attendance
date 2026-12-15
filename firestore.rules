@@ -1,0 +1,346 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // Global default-deny safety net
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // --- Hardened Global Primitives ---
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isEmailVerified() {
+      return isSignedIn()
+        && request.auth.token.email is string
+        && request.auth.token.email_verified == true;
+    }
+
+    function normalizedEmail() {
+      return request.auth.token.email.lower();
+    }
+
+    function emailDocId() {
+      return normalizedEmail().replace('[^a-z0-9]', '_');
+    }
+
+    function isBootstrappedAdmin() {
+      return isEmailVerified()
+        && normalizedEmail() == 'dhr44514@gmail.com';
+    }
+
+    function isAuthorizedUser() {
+      return isBootstrappedAdmin()
+        || (
+          isEmailVerified()
+          && exists(/databases/$(database)/documents/authorized_users/$(emailDocId()))
+          && get(/databases/$(database)/documents/authorized_users/$(emailDocId())).data.email == normalizedEmail()
+          && get(/databases/$(database)/documents/authorized_users/$(emailDocId())).data.active == true
+        );
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function isIsoMonth(val) {
+      return val is string && val.size() == 7 && val.matches('^\\d{4}-(0[1-9]|1[0-2])$');
+    }
+
+    function isValidAuthorizedUser(data, emailId) {
+      return data.keys().hasAll([
+          'email', 'displayName', 'role', 'active', 'addedByUid',
+          'createdAt', 'updatedAt', 'syncedAt'
+        ])
+        && data.keys().hasOnly([
+          'email', 'displayName', 'role', 'active', 'addedByUid',
+          'createdAt', 'updatedAt', 'syncedAt'
+        ])
+        && data.email is string && data.email.size() >= 3 && data.email.size() <= 160
+        && data.email == data.email.lower()
+        && data.email.replace('[^a-z0-9]', '_') == emailId
+        && data.displayName is string && data.displayName.size() <= 120
+        && data.role is string && data.role in ['admin', 'hr']
+        && data.active is bool
+        && data.addedByUid is string && data.addedByUid == request.auth.uid && data.addedByUid.size() <= 128
+        && data.createdAt is string && data.createdAt.size() >= 1 && data.createdAt.size() <= 64
+        && data.updatedAt is string && data.updatedAt.size() >= 1 && data.updatedAt.size() <= 64
+        && data.syncedAt == request.time;
+    }
+
+    function isValidEmployee(data, employeeId) {
+      return data.keys().hasAll([
+          'workspaceId', 'updatedByUid', 'id', 'code', 'name', 'joiningDate',
+          'department', 'designation', 'branch', 'status', 'relievingDate',
+          'remarks', 'createdAt', 'updatedAt', 'syncedAt'
+        ])
+        && data.keys().hasOnly([
+          'workspaceId', 'updatedByUid', 'id', 'code', 'name', 'joiningDate',
+          'department', 'designation', 'branch', 'status', 'relievingDate',
+          'remarks', 'createdAt', 'updatedAt', 'syncedAt'
+        ])
+        && data.workspaceId is string && data.workspaceId == 'balaji_main'
+        && data.updatedByUid is string && data.updatedByUid == request.auth.uid && data.updatedByUid.size() <= 128
+        && data.id is string && data.id == employeeId && isValidId(data.id)
+        && data.code is string && data.code.size() >= 1 && data.code.size() <= 64
+        && data.name is string && data.name.size() >= 1 && data.name.size() <= 200
+        && data.joiningDate is string && data.joiningDate.size() <= 20
+        && data.department is string && data.department.size() <= 120
+        && data.designation is string && data.designation.size() <= 160
+        && data.branch is string && data.branch.size() <= 160
+        && data.status is string && data.status in ['Active', 'Inactive']
+        && data.relievingDate is string && data.relievingDate.size() <= 20
+        && data.remarks is string && data.remarks.size() <= 500
+        && data.createdAt is string && data.createdAt.size() >= 1 && data.createdAt.size() <= 64
+        && data.updatedAt is string && data.updatedAt.size() >= 1 && data.updatedAt.size() <= 64
+        && data.syncedAt == request.time;
+    }
+
+    function isValidExceptionList(arr) {
+      return arr is list
+        && arr.size() <= 500
+        && (arr.size() == 0 || arr[0] is map);
+    }
+
+    function isValidExceptionsSnapshot(snap) {
+      return snap is map
+        && snap.keys().hasAll([
+          'missingInBiometric', 'partialPunches', 'duplicateBiometric', 'unmatchedBiometric'
+        ])
+        && snap.keys().hasOnly([
+          'missingInBiometric', 'partialPunches', 'duplicateBiometric', 'unmatchedBiometric'
+        ])
+        && isValidExceptionList(snap.missingInBiometric)
+        && isValidExceptionList(snap.partialPunches)
+        && isValidExceptionList(snap.duplicateBiometric)
+        && isValidExceptionList(snap.unmatchedBiometric);
+    }
+
+    function isValidReportHistory(data, reportId) {
+      return data.keys().hasAll([
+          'workspaceId', 'updatedByUid', 'id', 'reportMonth', 'monthLabel',
+          'fileName', 'generatedAt', 'templateMode', 'eligibleCount',
+          'excludedCount', 'matchedCount', 'missingCount',
+          'partialPunchEmployeeCount', 'unmatchedBioWithPunchCount',
+          'duplicateBioCount', 'notes', 'exceptionsSnapshot', 'syncedAt'
+        ])
+        && data.keys().hasOnly([
+          'workspaceId', 'updatedByUid', 'id', 'reportMonth', 'monthLabel',
+          'fileName', 'generatedAt', 'templateMode', 'eligibleCount',
+          'excludedCount', 'matchedCount', 'missingCount',
+          'partialPunchEmployeeCount', 'unmatchedBioWithPunchCount',
+          'duplicateBioCount', 'notes', 'exceptionsSnapshot', 'syncedAt'
+        ])
+        && data.workspaceId is string && data.workspaceId == 'balaji_main'
+        && data.updatedByUid is string && data.updatedByUid == request.auth.uid && data.updatedByUid.size() <= 128
+        && data.id is string && data.id == reportId && isValidId(data.id)
+        && isIsoMonth(data.reportMonth)
+        && data.monthLabel is string && data.monthLabel.size() >= 1 && data.monthLabel.size() <= 40
+        && data.fileName is string && data.fileName.size() >= 1 && data.fileName.size() <= 200
+        && data.generatedAt is string && data.generatedAt.size() >= 1 && data.generatedAt.size() <= 64
+        && data.templateMode is string && data.templateMode in ['uploaded', 'standard']
+        && data.eligibleCount is int && data.eligibleCount >= 0 && data.eligibleCount <= 100000
+        && data.excludedCount is int && data.excludedCount >= 0 && data.excludedCount <= 100000
+        && data.matchedCount is int && data.matchedCount >= 0 && data.matchedCount <= 100000
+        && data.missingCount is int && data.missingCount >= 0 && data.missingCount <= 100000
+        && data.partialPunchEmployeeCount is int && data.partialPunchEmployeeCount >= 0 && data.partialPunchEmployeeCount <= 100000
+        && data.unmatchedBioWithPunchCount is int && data.unmatchedBioWithPunchCount >= 0 && data.unmatchedBioWithPunchCount <= 100000
+        && data.duplicateBioCount is int && data.duplicateBioCount >= 0 && data.duplicateBioCount <= 100000
+        && data.notes is string && data.notes.size() <= 1000
+        && isValidExceptionsSnapshot(data.exceptionsSnapshot)
+        && data.syncedAt == request.time;
+    }
+
+    function isIsoDate(val) {
+      return val is string && val.size() == 10 && val.matches('^\\d{4}-(0[1-9]|1[0-2])-(0[1-9]|[12]\\d|3[01])$');
+    }
+
+    function isValidHoliday(data, holidayId) {
+      return data.keys().hasAll([
+          'workspaceId', 'updatedByUid', 'id', 'date', 'day', 'name', 'type',
+          'createdAt', 'updatedAt', 'syncedAt'
+        ])
+        && data.keys().hasOnly([
+          'workspaceId', 'updatedByUid', 'id', 'date', 'day', 'name', 'type',
+          'createdAt', 'updatedAt', 'syncedAt'
+        ])
+        && data.workspaceId is string && data.workspaceId == 'balaji_main'
+        && data.updatedByUid is string && data.updatedByUid == request.auth.uid && data.updatedByUid.size() <= 128
+        && data.id is string && data.id == holidayId && isValidId(data.id)
+        && isIsoDate(data.date)
+        && data.day is string && data.day.size() >= 1 && data.day.size() <= 32
+        && data.name is string && data.name.size() >= 1 && data.name.size() <= 200
+        && data.type is string && data.type.size() <= 80
+        && data.createdAt is string && data.createdAt.size() >= 1 && data.createdAt.size() <= 64
+        && data.updatedAt is string && data.updatedAt.size() >= 1 && data.updatedAt.size() <= 64
+        && data.syncedAt == request.time;
+    }
+
+    function isValidWorkspaceSettings(data, settingId) {
+      return data.keys().hasAll(['workspaceId', 'updatedByUid', 'companyName', 'updatedAt', 'syncedAt'])
+        && data.keys().hasOnly(['workspaceId', 'updatedByUid', 'companyName', 'updatedAt', 'syncedAt'])
+        && data.workspaceId is string && data.workspaceId == 'balaji_main' && settingId == 'balaji_main'
+        && data.updatedByUid is string && data.updatedByUid == request.auth.uid && data.updatedByUid.size() <= 128
+        && data.companyName is string && data.companyName.size() >= 1 && data.companyName.size() <= 160
+        && data.updatedAt is string && data.updatedAt.size() >= 1 && data.updatedAt.size() <= 64
+        && data.syncedAt == request.time;
+    }
+
+    // --- Collection Rules ---
+
+    match /authorized_users/{emailId} {
+      allow get: if isValidId(emailId)
+        && (isBootstrappedAdmin() || (isEmailVerified() && emailId == emailDocId()));
+
+      allow list: if isBootstrappedAdmin();
+
+      allow create: if isBootstrappedAdmin()
+        && isValidId(emailId)
+        && isValidAuthorizedUser(incoming(), emailId);
+
+      allow update: if isBootstrappedAdmin()
+        && isValidId(emailId)
+        && isValidAuthorizedUser(incoming(), emailId)
+        && incoming().email == existing().email
+        && incoming().createdAt == existing().createdAt
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'displayName', 'role', 'active', 'updatedAt', 'syncedAt'
+        ]);
+
+      allow delete: if isBootstrappedAdmin()
+        && isValidId(emailId)
+        && emailId != emailDocId();
+    }
+
+    match /employees/{employeeId} {
+      allow get: if isAuthorizedUser()
+        && isValidId(employeeId)
+        && existing().workspaceId == 'balaji_main';
+
+      allow list: if isAuthorizedUser()
+        && existing().workspaceId == 'balaji_main';
+
+      allow create: if isAuthorizedUser()
+        && isValidId(employeeId)
+        && isValidEmployee(incoming(), employeeId);
+
+      allow update: if isAuthorizedUser()
+        && isValidId(employeeId)
+        && isValidEmployee(incoming(), employeeId)
+        && existing().workspaceId == 'balaji_main'
+        && incoming().workspaceId == existing().workspaceId
+        && incoming().id == existing().id
+        && incoming().createdAt == existing().createdAt
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'updatedByUid', 'code', 'name', 'joiningDate', 'department',
+          'designation', 'branch', 'status', 'relievingDate', 'remarks',
+          'updatedAt', 'syncedAt'
+        ]);
+
+      allow delete: if isAuthorizedUser()
+        && isValidId(employeeId)
+        && existing().workspaceId == 'balaji_main';
+    }
+
+    match /holidays/{holidayId} {
+      allow get: if isAuthorizedUser()
+        && isValidId(holidayId)
+        && existing().workspaceId == 'balaji_main';
+
+      allow list: if isAuthorizedUser()
+        && existing().workspaceId == 'balaji_main';
+
+      allow create: if isAuthorizedUser()
+        && isValidId(holidayId)
+        && isValidHoliday(incoming(), holidayId);
+
+      allow update: if isAuthorizedUser()
+        && isValidId(holidayId)
+        && isValidHoliday(incoming(), holidayId)
+        && existing().workspaceId == 'balaji_main'
+        && incoming().workspaceId == existing().workspaceId
+        && incoming().id == existing().id
+        && incoming().createdAt == existing().createdAt
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'updatedByUid', 'date', 'day', 'name', 'type', 'updatedAt', 'syncedAt'
+        ]);
+
+      allow delete: if isAuthorizedUser()
+        && isValidId(holidayId)
+        && existing().workspaceId == 'balaji_main';
+    }
+
+    match /report_history/{reportId} {
+      allow get: if isAuthorizedUser()
+        && isValidId(reportId)
+        && existing().workspaceId == 'balaji_main';
+
+      allow list: if isAuthorizedUser()
+        && existing().workspaceId == 'balaji_main';
+
+      allow create: if isAuthorizedUser()
+        && isValidId(reportId)
+        && isValidReportHistory(incoming(), reportId);
+
+      allow update: if isAuthorizedUser()
+        && isValidId(reportId)
+        && isValidReportHistory(incoming(), reportId)
+        && existing().workspaceId == 'balaji_main'
+        && incoming().workspaceId == existing().workspaceId
+        && incoming().id == existing().id
+        && (
+          incoming().diff(existing()).affectedKeys().hasOnly([
+            'updatedByUid', 'notes', 'syncedAt'
+          ])
+          ||
+          incoming().diff(existing()).affectedKeys().hasOnly([
+            'updatedByUid', 'reportMonth', 'monthLabel', 'fileName',
+            'generatedAt', 'templateMode', 'eligibleCount', 'excludedCount',
+            'matchedCount', 'missingCount', 'partialPunchEmployeeCount',
+            'unmatchedBioWithPunchCount', 'duplicateBioCount', 'notes',
+            'exceptionsSnapshot', 'syncedAt'
+          ])
+        );
+
+      allow delete: if isAuthorizedUser()
+        && isValidId(reportId)
+        && existing().workspaceId == 'balaji_main';
+    }
+
+    match /workspace_settings/{settingId} {
+      allow get: if isAuthorizedUser()
+        && isValidId(settingId)
+        && settingId == 'balaji_main';
+
+      allow list: if false;
+
+      allow create: if isAuthorizedUser()
+        && isValidId(settingId)
+        && settingId == 'balaji_main'
+        && isValidWorkspaceSettings(incoming(), settingId);
+
+      allow update: if isAuthorizedUser()
+        && isValidId(settingId)
+        && settingId == 'balaji_main'
+        && isValidWorkspaceSettings(incoming(), settingId)
+        && existing().workspaceId == 'balaji_main'
+        && incoming().workspaceId == existing().workspaceId
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'updatedByUid', 'companyName', 'updatedAt', 'syncedAt'
+        ]);
+
+      allow delete: if false;
+    }
+  }
+}

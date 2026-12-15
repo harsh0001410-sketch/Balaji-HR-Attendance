@@ -77,8 +77,8 @@ export const ATTENDANCE_POLICY_RULES = [
   },
   {
     parameter: 'Late Coming (LC)',
-    rule: 'In-Time strictly after 09:46 AM',
-    note: '16-minute grace window up to 09:46 AM',
+    rule: 'In-Time strictly after 09:45 AM (09:46 AM – 10:14 AM)',
+    note: '15-minute grace window up to 09:45 AM',
   },
   {
     parameter: 'Early Going (EG)',

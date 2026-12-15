@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useMemo, useRef, useState } from 'react';
 import {
   AlertTriangle,
   CheckCircle2,
@@ -19,11 +19,13 @@ import {
   BiometricParseResult,
   Employee,
   GeneratedReportResult,
+  Holiday,
   ReportHistoryEntry,
 } from '../types/hr';
 
 interface MonthlyAttendanceViewProps {
   employees: Employee[];
+  holidays: Holiday[];
   history: ReportHistoryEntry[];
   activeReport: GeneratedReportResult | null;
   onReportGenerated: (report: GeneratedReportResult, overwriteExistingMonth: boolean) => void;
@@ -34,6 +36,7 @@ const MAX_FILE_SIZE = 30 * 1024 * 1024;
 
 export const MonthlyAttendanceView: React.FC<MonthlyAttendanceViewProps> = ({
   employees,
+  holidays,
   history,
   activeReport,
   onReportGenerated,
@@ -46,6 +49,7 @@ export const MonthlyAttendanceView: React.FC<MonthlyAttendanceViewProps> = ({
   const [reportMonth, setReportMonth] = useState<string>('');
   const [manualMonthSelected, setManualMonthSelected] = useState(false);
   const [autoMarkDailyStatus, setAutoMarkDailyStatus] = useState(true);
+  const monthInputRef = useRef<HTMLInputElement | null>(null);
 
   const [processing, setProcessing] = useState(false);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
@@ -163,6 +167,7 @@ export const MonthlyAttendanceView: React.FC<MonthlyAttendanceViewProps> = ({
       const result = await generateMonthlyAttendanceReport({
         reportMonth,
         employees,
+        holidays,
         biometric: biometricData,
         templateBuffer,
         autoMarkDailyStatus,
@@ -300,7 +305,7 @@ export const MonthlyAttendanceView: React.FC<MonthlyAttendanceViewProps> = ({
 
             {templateMode === 'standard' ? (
               <p className="mt-3 text-xs text-[#7D4B60]">
-                Builds the Balaji HR Sheet1 automatically from your eligible Employee Master list with repaired full-month summary formulas.
+                Builds the <strong>Master</strong> sheet automatically from Employee Master plus Sheet 2 (<strong>LC-EG-SHL-HD</strong>) with date &amp; time breakdown.
               </p>
             ) : (
               <label className="mt-3 flex cursor-pointer items-center justify-center gap-2 rounded-lg border border-dashed border-[#DFB0C3] bg-white px-3 py-2.5 text-xs font-medium text-[#581632] transition-colors hover:border-[#9D174D]">
@@ -329,16 +334,35 @@ export const MonthlyAttendanceView: React.FC<MonthlyAttendanceViewProps> = ({
             <p className="mt-1 text-xs text-[#7D4B60]">
               Auto-reads from uploaded file or select explicitly (never defaults to today&rsquo;s clock).
             </p>
-            <input
-              id="reporting-month-input"
-              type="month"
-              value={reportMonth}
-              onChange={(e) => {
-                setReportMonth(e.target.value);
-                setManualMonthSelected(true);
-              }}
-              className="mt-3 w-full rounded-lg border border-[#EBC8D6] bg-white px-3 py-2 font-mono text-sm text-[#2A1822] focus:border-[#9D174D] focus:outline-none"
-            />
+            <div className="relative mt-3">
+              <input
+                ref={monthInputRef}
+                id="reporting-month-input"
+                type="month"
+                value={reportMonth}
+                onChange={(e) => {
+                  setReportMonth(e.target.value);
+                  setManualMonthSelected(true);
+                }}
+                onClick={() => {
+                  try {
+                    (
+                      monthInputRef.current as (HTMLInputElement & { showPicker?: () => void }) | null
+                    )?.showPicker?.();
+                  } catch {
+                    // Fallback to default browser input focus
+                  }
+                }}
+                className={`w-full cursor-pointer rounded-lg border border-[#EBC8D6] bg-white px-3 py-2 font-mono text-sm focus:border-[#9D174D] focus:outline-none ${
+                  reportMonth ? 'text-[#2A1822]' : 'month-input-empty text-transparent'
+                }`}
+              />
+              {!reportMonth && (
+                <span className="pointer-events-none absolute inset-y-0 left-3 flex items-center text-sm font-medium text-[#8C5B70]">
+                  Select Month
+                </span>
+              )}
+            </div>
             {eligibility && (
               <div className="mt-2.5 text-xs text-[#6E3B51] tabular-nums">
                 Eligible:{' '}
@@ -413,7 +437,7 @@ export const MonthlyAttendanceView: React.FC<MonthlyAttendanceViewProps> = ({
               Auto-fill Daily Status (P / W/o / No Punch / Only In / Only Out)
             </div>
             <p className="mt-0.5 text-xs text-[#7D4B60]">
-              Marks Present (&le; 09:46 &amp; &ge; 18:30), Sunday as W/o, missing punches, and highlights Late/Early cells in light yellow for HR manual LC/SHL/EG/HD entry.
+              Marks Present (&le; 09:45 &amp; &ge; 18:30), Sunday as W/o, missing punches, and highlights Late/Early cells in light yellow for HR manual LC/SHL/EG/HD entry (plus Sheet 2 breakdown).
             </p>
           </div>
           <button
@@ -532,7 +556,7 @@ export const MonthlyAttendanceView: React.FC<MonthlyAttendanceViewProps> = ({
               <span className="font-semibold">Status Legend:</span>
               <span className="inline-flex items-center gap-1.5">
                 <span className="inline-block h-3 w-3 rounded border border-emerald-300 bg-[#E8F4F2]" />
-                <strong>P</strong> Present (&le;09:46 &amp; &ge;18:30)
+                <strong>P</strong> Present (&le;09:45 &amp; &ge;18:30)
               </span>
               <span className="inline-flex items-center gap-1.5">
                 <span className="inline-block h-3 w-3 rounded border border-stone-300 bg-[#F7F4EA]" />

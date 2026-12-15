@@ -12,7 +12,6 @@ import {
   UserX,
   X,
 } from 'lucide-react';
-import { createSeedEmployees } from '../data/seedEmployees';
 import {
   analyzeEmployeeImportFile,
   buildBlankEmployeeTemplateBlob,
@@ -24,6 +23,7 @@ import {
   preserveEmployeeCode,
   validateEmployeeInput,
 } from '../lib/employeeUtils';
+import { toValidFirestoreId } from '../lib/firestoreSync';
 import { Employee, EmployeeInput } from '../types/hr';
 
 interface EmployeeMasterViewProps {
@@ -88,6 +88,9 @@ export const EmployeeMasterView: React.FC<EmployeeMasterViewProps> = ({
   const [replaceExistingOnUpload, setReplaceExistingOnUpload] = useState(false);
   const [importError, setImportError] = useState<string | null>(null);
   const [feedbackBanner, setFeedbackBanner] = useState<string | null>(null);
+
+  const [quickForm, setQuickForm] = useState<EmployeeInput>(EMPTY_FORM);
+  const [quickError, setQuickError] = useState<string | null>(null);
 
   const fileInputRef = useRef<HTMLInputElement | null>(null);
 
@@ -215,7 +218,7 @@ export const EmployeeMasterView: React.FC<EmployeeMasterViewProps> = ({
       setFeedbackBanner(`Updated employee ${cleanedInput.code} — ${cleanedInput.name}.`);
     } else {
       const newEmp: Employee = {
-        id: `emp_${cleanedInput.code}_${Date.now().toString(36)}`,
+        id: toValidFirestoreId(`emp_${cleanedInput.code}_${Date.now().toString(36)}`, 'emp'),
         ...cleanedInput,
         createdAt: now,
         updatedAt: now,
@@ -274,7 +277,7 @@ export const EmployeeMasterView: React.FC<EmployeeMasterViewProps> = ({
       for (const row of importAnalysis.rows) {
         if (row.action === 'error') continue;
         freshList.push({
-          id: `emp_${row.input.code}_${Math.random().toString(36).slice(2, 7)}`,
+          id: toValidFirestoreId(`emp_${row.input.code}_${Math.random().toString(36).slice(2, 7)}`, 'emp'),
           ...row.input,
           createdAt: now,
           updatedAt: now,
@@ -309,7 +312,7 @@ export const EmployeeMasterView: React.FC<EmployeeMasterViewProps> = ({
         }
       } else {
         const newEmp: Employee = {
-          id: `emp_${row.input.code}_${Math.random().toString(36).slice(2, 7)}`,
+          id: toValidFirestoreId(`emp_${row.input.code}_${Math.random().toString(36).slice(2, 7)}`, 'emp'),
           ...row.input,
           createdAt: now,
           updatedAt: now,
@@ -325,16 +328,34 @@ export const EmployeeMasterView: React.FC<EmployeeMasterViewProps> = ({
     setFeedbackBanner(`Excel upload complete: ${created} added, ${updated} updated.`);
   };
 
-  const handleRestoreMissingSeedEmployees = () => {
-    const seeds = createSeedEmployees();
-    const existingCodes = new Set(employees.map((e) => e.code));
-    const missing = seeds.filter((s) => !existingCodes.has(s.code));
-    if (missing.length === 0) {
-      setFeedbackBanner('All 43 May 2026 reference employees are already present in Employee Master.');
+  const handleQuickAddEmployee = () => {
+    setQuickError(null);
+    const cleanedInput: EmployeeInput = {
+      ...quickForm,
+      code: preserveEmployeeCode(quickForm.code),
+      name: quickForm.name.trim(),
+      department: '',
+      designation: quickForm.designation.trim(),
+      branch: quickForm.branch.trim(),
+      relievingDate: '',
+      remarks: '',
+    };
+    const error = validateEmployeeInput(cleanedInput, employees);
+    if (error) {
+      setQuickError(error);
       return;
     }
-    onSaveEmployees([...employees, ...missing]);
-    setFeedbackBanner(`Added ${missing.length} missing employees from the May 2026 HR list.`);
+
+    const now = new Date().toISOString();
+    const newEmp: Employee = {
+      id: toValidFirestoreId(`emp_${cleanedInput.code}_${Date.now().toString(36)}`, 'emp'),
+      ...cleanedInput,
+      createdAt: now,
+      updatedAt: now,
+    };
+    onSaveEmployees([...employees, newEmp]);
+    setQuickForm(EMPTY_FORM);
+    setFeedbackBanner(`Added new employee ${cleanedInput.code} — ${cleanedInput.name}.`);
   };
 
   return (
@@ -409,15 +430,6 @@ export const EmployeeMasterView: React.FC<EmployeeMasterViewProps> = ({
             >
               <FileDown className="h-3.5 w-3.5" />
               <span>Blank Template</span>
-            </button>
-
-            <button
-              type="button"
-              onClick={handleRestoreMissingSeedEmployees}
-              className="inline-flex items-center gap-1.5 rounded-lg border border-[#EBC8D6] bg-white px-3 py-2 text-xs font-medium text-[#6E3B51] transition-colors hover:bg-[#FDF2F6] whitespace-nowrap shrink-0"
-              title="Add any missing employees from the 43 May 2026 active reference employees"
-            >
-              <span>Sync May 43 Seed</span>
             </button>
 
             <button
@@ -550,10 +562,128 @@ export const EmployeeMasterView: React.FC<EmployeeMasterViewProps> = ({
               </tr>
             </thead>
             <tbody className="divide-y divide-[#F7E7ED]">
+              {/* Direct Inline Quick-Add Employee Row */}
+              <tr className="bg-[#FFF9FB]">
+                <td className="px-4 py-2.5 text-center font-mono text-xs font-semibold text-[#9D174D]">
+                  +
+                </td>
+                <td className="px-2 py-2">
+                  <input
+                    type="text"
+                    value={quickForm.branch}
+                    onChange={(e) => setQuickForm((p) => ({ ...p, branch: e.target.value }))}
+                    onKeyDown={(e) => {
+                      if (e.key === 'Enter') {
+                        e.preventDefault();
+                        handleQuickAddEmployee();
+                      }
+                    }}
+                    placeholder="Branch"
+                    aria-label="Quick add branch name"
+                    className="w-full min-w-[95px] rounded-md border border-[#EBC8D6] bg-white px-2.5 py-1.5 text-xs text-[#2A1822] placeholder:text-[#A67F90] focus:border-[#9D174D] focus:outline-none"
+                  />
+                </td>
+                <td className="px-2 py-2">
+                  <input
+                    type="text"
+                    value={quickForm.code}
+                    onChange={(e) => {
+                      setQuickError(null);
+                      setQuickForm((p) => ({ ...p, code: e.target.value }));
+                    }}
+                    onKeyDown={(e) => {
+                      if (e.key === 'Enter') {
+                        e.preventDefault();
+                        handleQuickAddEmployee();
+                      }
+                    }}
+                    placeholder="Emp Code *"
+                    aria-label="Quick add employee code"
+                    className="w-full min-w-[85px] rounded-md border border-[#EBC8D6] bg-white px-2.5 py-1.5 font-mono text-xs text-[#2A1822] placeholder:text-[#A67F90] focus:border-[#9D174D] focus:outline-none"
+                  />
+                </td>
+                <td className="px-2 py-2">
+                  <input
+                    type="text"
+                    value={quickForm.name}
+                    onChange={(e) => {
+                      setQuickError(null);
+                      setQuickForm((p) => ({ ...p, name: e.target.value }));
+                    }}
+                    onKeyDown={(e) => {
+                      if (e.key === 'Enter') {
+                        e.preventDefault();
+                        handleQuickAddEmployee();
+                      }
+                    }}
+                    placeholder="Full Name *"
+                    aria-label="Quick add employee full name"
+                    className="w-full min-w-[140px] rounded-md border border-[#EBC8D6] bg-white px-2.5 py-1.5 text-xs text-[#2A1822] placeholder:text-[#A67F90] focus:border-[#9D174D] focus:outline-none"
+                  />
+                </td>
+                <td className="px-2 py-2">
+                  <input
+                    type="text"
+                    value={quickForm.designation}
+                    onChange={(e) => setQuickForm((p) => ({ ...p, designation: e.target.value }))}
+                    onKeyDown={(e) => {
+                      if (e.key === 'Enter') {
+                        e.preventDefault();
+                        handleQuickAddEmployee();
+                      }
+                    }}
+                    placeholder="Designation"
+                    aria-label="Quick add designation"
+                    className="w-full min-w-[125px] rounded-md border border-[#EBC8D6] bg-white px-2.5 py-1.5 text-xs text-[#2A1822] placeholder:text-[#A67F90] focus:border-[#9D174D] focus:outline-none"
+                  />
+                </td>
+                <td className="px-2 py-2">
+                  <input
+                    type="date"
+                    value={quickForm.joiningDate}
+                    onChange={(e) => setQuickForm((p) => ({ ...p, joiningDate: e.target.value }))}
+                    aria-label="Quick add joining date"
+                    className="w-full min-w-[120px] rounded-md border border-[#EBC8D6] bg-white px-2 py-1.5 font-mono text-xs text-[#2A1822] focus:border-[#9D174D] focus:outline-none"
+                  />
+                </td>
+                <td className="px-2 py-2">
+                  <select
+                    value={quickForm.status}
+                    onChange={(e) =>
+                      setQuickForm((p) => ({
+                        ...p,
+                        status: e.target.value === 'Inactive' ? 'Inactive' : 'Active',
+                      }))
+                    }
+                    aria-label="Quick add status"
+                    className="rounded-md border border-[#EBC8D6] bg-white px-2 py-1.5 text-xs text-[#2A1822] focus:border-[#9D174D] focus:outline-none"
+                  >
+                    <option value="Active">Active</option>
+                    <option value="Inactive">Inactive</option>
+                  </select>
+                </td>
+                <td className="px-4 py-2 text-right">
+                  <button
+                    type="button"
+                    onClick={handleQuickAddEmployee}
+                    className="inline-flex items-center gap-1 rounded-md bg-[#9D174D] px-3 py-1.5 text-xs font-medium text-white shadow-xs transition-colors hover:bg-[#831843] whitespace-nowrap"
+                  >
+                    <Plus className="h-3.5 w-3.5" />
+                    <span>Add</span>
+                  </button>
+                </td>
+              </tr>
+              {quickError && (
+                <tr className="bg-red-50">
+                  <td colSpan={8} className="px-4 py-2 text-xs font-medium text-red-700">
+                    {quickError}
+                  </td>
+                </tr>
+              )}
               {filteredEmployees.length === 0 ? (
                 <tr>
                   <td colSpan={8} className="px-4 py-10 text-center text-sm text-[#7D4B60]">
-                    No employees match your current filter. Click &ldquo;Add Employee&rdquo; or &ldquo;Upload Excel&rdquo; to add records.
+                    No employees match your current filter. Type above or click &ldquo;Upload Excel&rdquo; to add records.
                   </td>
                 </tr>
               ) : (
